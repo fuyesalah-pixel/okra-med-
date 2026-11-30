@@ -25,9 +25,20 @@ at build time (`RouteContext`, `PageProps`, `LayoutProps`). A green `tsc` with a
 in 40 seconds locally, not 4 minutes into CI. This happened once: `wrapRoute`
 declared its second argument optional while Next requires it.
 
-On Windows, `next build` finishes compile + type-check and then fails while copying
-standalone output (`EPERM: symlink`). That failure is expected locally; the Linux
-CI build is authoritative.
+## Windows local build
+
+Windows local `pnpm build` fails with EPERM symlink errors (Windows blocks
+symlinks without Developer Mode). This is a known limitation.
+
+**Workflow:**
+- Local: run `pnpm lint`, `pnpm typecheck`, `pnpm test` (these work on Windows)
+- Push: CI runs `pnpm build` — this is the authoritative build check
+- If CI build fails, fix and push again (5–10 min feedback loop)
+
+**Do not push without at least lint + typecheck passing locally.**
+
+If Windows Developer Mode is enabled later, `pnpm build` will work locally
+and the CI round-trip can be skipped.
 
 ## Local database
 

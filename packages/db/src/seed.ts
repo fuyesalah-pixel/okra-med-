@@ -12,6 +12,9 @@ const SEED_SUPER_ADMIN_PASSWORD = process.env.SEED_SUPER_ADMIN_PASSWORD;
 const SEED_TENANT_SLUG = process.env.SEED_TENANT_SLUG;
 const SEED_TENANT_ADMIN_EMAIL = process.env.SEED_TENANT_ADMIN_EMAIL;
 const SEED_TENANT_ADMIN_PASSWORD = process.env.SEED_TENANT_ADMIN_PASSWORD;
+// Optional: a non-admin staff account so E2E can prove the settings guard.
+const SEED_TENANT_STAFF_EMAIL = process.env.SEED_TENANT_STAFF_EMAIL;
+const SEED_TENANT_STAFF_PASSWORD = process.env.SEED_TENANT_STAFF_PASSWORD;
 
 if (!SEED_SUPER_ADMIN_EMAIL || !SEED_SUPER_ADMIN_PASSWORD || !SEED_TENANT_SLUG || !SEED_TENANT_ADMIN_EMAIL || !SEED_TENANT_ADMIN_PASSWORD) {
   console.error("Missing required SEED_* env vars");
@@ -215,6 +218,58 @@ async function main() {
   const existingUserRole = await db.select().from(userRoles).where(eq(userRoles.userId, tenantUserId));
   if (!existingUserRole.some((ur) => ur.roleId === adminRoleId)) {
     await db.insert(userRoles).values({ userId: tenantUserId, roleId: adminRoleId });
+  }
+
+  // non-admin staff account (optional; used by the E2E role-guard tests)
+  if (SEED_TENANT_STAFF_EMAIL && SEED_TENANT_STAFF_PASSWORD) {
+    const staffHash = await hash(SEED_TENANT_STAFF_PASSWORD, {
+      memoryCost: 19456,
+      timeCost: 2,
+      parallelism: 1,
+    });
+    const [existingStaff] = await db
+      .select()
+      .from(tenantUsers)
+      .where(eq(tenantUsers.email, SEED_TENANT_STAFF_EMAIL));
+    const staffUserId =
+      existingStaff?.id ??
+      (
+        await db
+          .insert(tenantUsers)
+          .values({
+            tenantId,
+            email: SEED_TENANT_STAFF_EMAIL,
+            passwordHash: staffHash,
+            name: "Demo Receptionist",
+            isActive: true,
+          })
+          .returning({ id: tenantUsers.id })
+      )[0]!.id;
+
+    const [existingStaffAccount] = await db
+      .select({ id: tenantAccounts.id })
+      .from(tenantAccounts)
+      .where(
+        and(eq(tenantAccounts.userId, staffUserId), eq(tenantAccounts.providerId, "credential")),
+      );
+    if (!existingStaffAccount) {
+      await db.insert(tenantAccounts).values({
+        id: randomUUID(),
+        accountId: staffUserId,
+        providerId: "credential",
+        userId: staffUserId,
+        password: staffHash,
+      });
+    }
+
+    const receptionistRoleId = roleIds["Receptionist"];
+    const staffRoles = await db.select().from(userRoles).where(eq(userRoles.userId, staffUserId));
+    if (receptionistRoleId && !staffRoles.some((ur) => ur.roleId === receptionistRoleId)) {
+      // Staff must not inherit administrative access from a previous seed run.
+      await db.delete(userRoles).where(eq(userRoles.userId, staffUserId));
+      await db.insert(userRoles).values({ userId: staffUserId, roleId: receptionistRoleId });
+    }
+    console.log(`✅ Tenant staff: ${SEED_TENANT_STAFF_EMAIL} (Receptionist)`);
   }
 
   // modules catalog

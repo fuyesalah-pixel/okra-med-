@@ -12,7 +12,10 @@ const PAGES = [
 
 async function loginViaApi(page: import("@playwright/test").Page) {
   const res = await page.request.post("/api/platform-auth/sign-in/email", {
-    data: { email: "admin@okramed.com", password: "ChangeMe123!" },
+    data: {
+      email: process.env.E2E_PLATFORM_ADMIN ?? "admin@okramed.com",
+      password: process.env.E2E_PASSWORD ?? "CiOnlyPassword123!",
+    },
     headers: { Origin: "http://localhost:3000" },
   });
   expect(res.ok()).toBe(true);

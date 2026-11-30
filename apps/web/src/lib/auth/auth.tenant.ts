@@ -2,11 +2,13 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createDb } from "@okra-med/db";
 import {
+  roles,
   tenantAccounts,
   tenantSessions,
   tenantUsers,
   tenantVerifications,
   tenants,
+  userRoles,
 } from "@okra-med/db";
 import { eq } from "drizzle-orm";
 import { argon2id, hash, verify } from "argon2";
@@ -59,12 +61,25 @@ export const tenantAuth = betterAuth({
   },
 });
 
+/** Tenant role as the app reasons about it, independent of the display name. */
+export type TenantRole = "admin" | "doctor" | "receptionist" | null;
+
+const ROLE_BY_NAME: Record<string, Exclude<TenantRole, null>> = {
+  administrator: "admin",
+  admin: "admin",
+  doctor: "doctor",
+  receptionist: "receptionist",
+};
+
 /**
- * Resolve the tenant a session user belongs to. Uses the owner connection
- * because the session is read before any tenant context exists.
+ * Resolve the tenant a session user belongs to, including their role.
+ *
+ * Uses the owner connection because the session is read before any tenant
+ * context exists. A user may hold several roles; the strongest one wins, so an
+ * administrator is never downgraded by a second staff role.
  */
 export async function loadTenantMembership(userId: string) {
-  const [row] = await db
+  const rows = await db
     .select({
       userId: tenantUsers.id,
       tenantId: tenantUsers.tenantId,
@@ -74,10 +89,30 @@ export async function loadTenantMembership(userId: string) {
       tenantSlug: tenants.slug,
       tenantName: tenants.name,
       tenantStatus: tenants.status,
+      roleName: roles.name,
     })
     .from(tenantUsers)
     .innerJoin(tenants, eq(tenants.id, tenantUsers.tenantId))
-    .where(eq(tenantUsers.id, userId))
-    .limit(1);
-  return row ?? null;
+    .leftJoin(userRoles, eq(userRoles.userId, tenantUsers.id))
+    .leftJoin(roles, eq(roles.id, userRoles.roleId))
+    .where(eq(tenantUsers.id, userId));
+
+  const [row] = rows;
+  if (!row) return null;
+
+  const assigned = new Set(
+    rows
+      .map((r) => r.roleName && ROLE_BY_NAME[r.roleName.toLowerCase()])
+      .filter((r): r is Exclude<TenantRole, null> => Boolean(r)),
+  );
+  const role: TenantRole = assigned.has("admin")
+    ? "admin"
+    : assigned.has("doctor")
+      ? "doctor"
+      : assigned.has("receptionist")
+        ? "receptionist"
+        : null;
+
+  const { roleName: _roleName, ...membership } = row;
+  return { ...membership, role };
 }

@@ -338,6 +338,18 @@ export const userDepartments = pgTable("user_departments", {
   pk: primaryKey({ columns: [t.userId, t.departmentId] }),
 }));
 
+export const tenantExports = pgTable("tenant_exports", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  status: varchar("status", { length: 20 }).notNull().default("pending"),
+  fileUrl: varchar("file_url", { length: 500 }),
+  error: text("error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  tenantIdx: index("tenant_exports_tenant_idx").on(t.tenantId, t.createdAt),
+}));
+
 // tenant_audit_log does NOT cascade from tenants. Audit records are evidence and
 // must survive tenant archival. Hard-delete of an audited tenant is intentionally
 // impossible; use archive. Do not "fix" the missing `onDelete: cascade`.

@@ -1,6 +1,6 @@
 {
   "name": "okra-med",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "scripts": {
     "dev": "turbo run dev",
@@ -10,6 +10,7 @@
     "test:rls": "pnpm --filter @okra-med/web exec vitest run tests/rls.test.ts tests/rls-guard.test.ts",
     "test:platform": "pnpm --filter @okra-med/web exec vitest run --no-file-parallelism tests/platform-api.test.ts tests/platform-auth.test.ts tests/dashboard-kpi.test.ts tests/tenant-auth.test.ts tests/tenant-detail.test.ts tests/tenant-list.test.tsx",
     "test:provisioning": "pnpm --filter @okra-med/web exec vitest run tests/provisioning.spec.ts",
+    "test:tenant-settings": "pnpm --filter @okra-med/web exec vitest run tests/tenant-settings.test.ts",
     "test:config": "pnpm --filter @okra-med/web exec vitest run tests/migration-config.test.ts",
     "test:pages": "pnpm --filter @okra-med/web exec vitest run tests/modules-page.test.tsx tests/pricing-page.test.tsx tests/settings-page.test.tsx tests/audit-page.test.ts tests/users-page.test.ts tests/notifications-page.test.ts",
     "db:generate": "pnpm --filter @okra-med/db generate",

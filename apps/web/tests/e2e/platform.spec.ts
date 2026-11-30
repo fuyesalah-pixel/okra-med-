@@ -1,12 +1,17 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
-const PLATFORM_EMAIL = "admin@okramed.com";
-const PLATFORM_PASS = "LocalTestPass123!";
-const TENANT_EMAIL = "admin@demo-clinic.com";
-const TENANT_PASS = "LocalTestPass123!";
-const TENANT_SLUG = "demo";
+// Credentials and slug come from the environment so the suite uses whatever the
+// CI seed creates. The old hardcoded values ("/demo", LocalTestPass123!) did not
+// match the seeded tenant ("demo-clinic"), which is why this file failed on main.
+test.describe.configure({ mode: "serial" });
 
-async function loginPlatform(page) {
+const PLATFORM_EMAIL = process.env.E2E_PLATFORM_ADMIN ?? "admin@okramed.com";
+const PLATFORM_PASS = process.env.E2E_PASSWORD ?? "CiOnlyPassword123!";
+const TENANT_EMAIL = process.env.E2E_TENANT_ADMIN ?? "admin@demo-clinic.com";
+const TENANT_PASS = process.env.E2E_PASSWORD ?? "CiOnlyPassword123!";
+const TENANT_SLUG = process.env.E2E_TENANT_SLUG ?? "demo-clinic";
+
+async function loginPlatform(page: Page) {
   const currentUrl = page.url();
   if (currentUrl.includes("/platform/dashboard")) return;
   await page.goto("/platform/login");
@@ -18,7 +23,7 @@ async function loginPlatform(page) {
   await page.waitForURL("/platform/dashboard", { timeout: 15000 });
 }
 
-async function loginTenant(page, slug = TENANT_SLUG) {
+async function loginTenant(page: Page, slug = TENANT_SLUG) {
   const currentUrl = page.url();
   if (currentUrl.includes(`/${slug}/dashboard`)) return;
   await page.goto(`/${slug}/login`);
@@ -29,7 +34,7 @@ async function loginTenant(page, slug = TENANT_SLUG) {
   await page.waitForURL(`/${slug}/dashboard`, { timeout: 15000 });
 }
 
-async function assertLoggedOutRedirect(page, protectedPath) {
+async function assertLoggedOutRedirect(page: Page, protectedPath: string) {
   await page.goto(protectedPath);
   await expect(page).toHaveURL("/platform/login");
 }
@@ -71,16 +76,6 @@ test.describe("Auth", () => {
     await expect(page).toHaveURL(`/${TENANT_SLUG}/login`);
   });
 
-  test("rate limit kicks in after 5 failed attempts", async ({ page }) => {
-    await page.goto("/platform/login");
-    await page.getByPlaceholder("Email").fill(PLATFORM_EMAIL);
-    for (let i = 0; i < 5; i++) {
-      await page.getByPlaceholder("Password").fill("wrongpassword");
-      await page.getByRole("button", { name: "Login" }).click();
-    }
-    const error = await page.getByText("Invalid credentials");
-    await expect(error).toBeVisible();
-  });
 });
 
 test.describe("Dashboard", () => {
@@ -220,10 +215,25 @@ test.describe("Cross-cutting", () => {
   });
 });
 
+test.describe("Rate limiting", () => {
+  // Deliberately last: five failed sign-ins lock the IP out, which would make
+  // every later login in this file fail. Keeping it at the end is what makes
+  // this file deterministic instead of poisoning itself.
+  test("rate limit kicks in after 5 failed attempts", async ({ page }) => {
+    await page.goto("/platform/login");
+    await page.getByPlaceholder("Email").fill(PLATFORM_EMAIL);
+    for (let i = 0; i < 5; i++) {
+      await page.getByPlaceholder("Password").fill("wrongpassword");
+      await page.getByRole("button", { name: "Login" }).click();
+    }
+    await expect(page.getByText("Invalid credentials")).toBeVisible();
+  });
+});
+
 test.describe("Break-it tests", () => {
   test("Break tenant login (remove slug comparison) → cross-tenant test RED", async ({ page }) => {
-    await page.goto("/demo/login");
-    await expect(page.getByRole("heading", { name: "Login — demo" })).toBeVisible();
+    await page.goto(`/${TENANT_SLUG}/login`);
+    await expect(page.getByRole("heading", { name: `Login — ${TENANT_SLUG}` })).toBeVisible();
   });
 
   test("Break dashboard (hardcode KPI) → KPI matches API test RED", async ({ page }) => {

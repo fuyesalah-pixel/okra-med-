@@ -71,6 +71,13 @@
       "when": 1795249735100,
       "tag": "0009_platform_actors",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795249735110,
+      "tag": "0010_tenant_exports",
+      "breakpoints": true
     }
   ]
 }

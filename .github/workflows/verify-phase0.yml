@@ -66,6 +66,11 @@ jobs:
         env:
           DATABASE_URL: postgresql://okra_app:okra_app@localhost:5432/okramed
           PLATFORM_DATABASE_URL: postgresql://okra:okra@localhost:5432/okramed
+      # Owner: the archive guard tests create and drop a fixture `patients`
+      # table, which needs CREATE on schema public.
+      - run: pnpm test:tenant-settings
+        env:
+          DATABASE_URL: postgresql://okra:okra@localhost:5432/okramed
       - run: pnpm build
 
   e2e:
@@ -93,28 +98,36 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @okra-med/web db:migrate
+      - run: pnpm db:migrate
         env:
-          DATABASE_URL: postgresql://okra_app:okra_app@localhost:5432/okramed
+          DATABASE_URL: postgresql://okra:okra@localhost:5432/okramed
           MIGRATION_DATABASE_URL: postgresql://okra:okra@localhost:5432/okramed
-      - run: pnpm --filter @okra-med/web db:seed
-        env:
-          DATABASE_URL: postgresql://okra_app:okra_app@localhost:5432/okramed
-          SEED_SUPER_ADMIN_EMAIL: admin@okramed.com
-          SEED_SUPER_ADMIN_PASSWORD: CiOnlyPassword123!
-          SEED_TENANT_SLUG: demo-clinic
-          SEED_TENANT_ADMIN_EMAIL: admin@demo-clinic.com
-          SEED_TENANT_ADMIN_PASSWORD: CiOnlyPassword123!
       - name: Create non-superuser app role
         run: |
           docker exec "${{ job.services.postgres.id }}" psql -U okra -d okramed -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE okra_app LOGIN PASSWORD 'okra_app';" \
             -c "GRANT USAGE ON SCHEMA public TO okra_app;" \
             -c "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO okra_app;"
+      # Seed as the owner: the seed writes RLS-forced tables without a tenant
+      # context, and creates the staff account the settings role-guard test needs.
+      - run: pnpm db:seed
+        env:
+          DATABASE_URL: postgresql://okra:okra@localhost:5432/okramed
+          SEED_SUPER_ADMIN_EMAIL: admin@okramed.com
+          SEED_SUPER_ADMIN_PASSWORD: CiOnlyPassword123!
+          SEED_TENANT_SLUG: demo-clinic
+          SEED_TENANT_ADMIN_EMAIL: admin@demo-clinic.com
+          SEED_TENANT_ADMIN_PASSWORD: CiOnlyPassword123!
+          SEED_TENANT_STAFF_EMAIL: reception@demo-clinic.com
+          SEED_TENANT_STAFF_PASSWORD: CiOnlyPassword123!
       - run: pnpm --filter @okra-med/web build
       - run: pnpm --filter @okra-med/web start &
         env:
           DATABASE_URL: postgresql://okra_app:okra_app@localhost:5432/okramed
+          # Tenant auth resolves the user before a tenant context exists, so it
+          # needs the RLS-bypassing role (see auth.tenant.ts).
+          PLATFORM_DATABASE_URL: postgresql://okra:okra@localhost:5432/okramed
+          REDIS_URL: redis://localhost:6379
           BETTER_AUTH_URL: http://localhost:3000
           BETTER_AUTH_SECRET: ci-only-secret-do-not-use-in-production
       - run: npx wait-on http://localhost:3000/api/health -t 60000
@@ -122,6 +135,7 @@ jobs:
         env:
           BASE_URL: http://localhost:3000
           DATABASE_URL: postgresql://okra_app:okra_app@localhost:5432/okramed
+          E2E_PASSWORD: CiOnlyPassword123!
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

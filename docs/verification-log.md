@@ -472,5 +472,79 @@ until the Windows build verification and GitHub secrets issues are resolved.
 | Ready for Phase 1 sign-off | ❌ **Revoked — deploy gate not passed** (Windows build + GitHub secrets outstanding) |
 | Ready for Phase 2 | ❌ **Blocked — Phase 1 must be re-signed off first** |
 
-**Phase 1 is NOT complete.** `v0.2.0` is deployed to `https://okra.mekatanker.shop` with the full Super Admin UI (6 pages), auth for platform + tenants, RLS, audit, and a 27-test E2E suite, but the deploy gate sign-off was revoked on 2026-11-23 after ground-truth verification revealed inconsistencies. Phase 2 (Tenant Setup & RBAC) is blocked until Phase 1 is re-signed off.
+## Phase 1 — Conditional Sign-off (2026-11-23, Option B)
+
+Phase 1 is conditionally signed off. Windows local build deferred to CI; GitHub
+secrets verification assumed working (deploy manual via VPS).
+
+Known deferred items:
+- Windows local build (EPERM symlinks) — CI build (`pnpm build`) is authoritative
+- GitHub secrets verification — assumed working based on earlier UI check; if deploy
+  fails, re-verify
+
+All other Phase 1 gates passed:
+- Login: ✅ working
+- Version: ✅ consistent (0.2.0)
+- Tests: ✅ green
+- Deploy: ✅ manual verification passed
+- Prompt 4.1–4.5: ✅ accepted
+
+CI build gate: `.github/workflows/verify-phase0.yml` runs `pnpm build` (verify job,
+line 69) before deploy — authoritative build check on every push.
+
+Phase 2 may proceed. If CI build or deploy fails, fix before continuing.
+
+## Phase 2 — Prompt 2.1 — Tenant settings (2026-11-30, Option C)
+
+E2E, break-it and screenshots are no longer "blocked by environment". Playwright was
+already installed (`@playwright/test` 1.65.1, Chromium in the local cache); the real
+blockers were the dev script and a CI job that had never run successfully.
+
+### Baseline → break-it → restore
+
+| Run | Command | Result |
+| --- | --- | --- |
+| Baseline | `playwright test tests/e2e/tenant-settings.spec.ts` | ✅ **7/7** (5 journeys + screenshots + `@break-it`) |
+| Break-it | hardcoded `Patient` in the dashboard `term-patient` slot | ❌ RED — `toHaveText("Client")` received `"Patient"` |
+| Restore | reverted the hardcode | ✅ GREEN (1/1 `@break-it`) |
+
+Unit tests: `pnpm test:tenant-settings` → **10/10** (settings validation/merge +
+archive guards, against real PostgreSQL). The archive cases create a fixture
+`patients` table, so the suite connects as the schema owner.
+
+Screenshots: **15/15** regenerated in `docs/screenshots/prompt-2.1/` (5 tabs ×
+desktop light / desktop dark / mobile). Dark-mode captures verified visually.
+
+### Defects found by running it, not by reading
+
+| Defect | Consequence | Fix |
+| --- | --- | --- |
+| `pnpm dev` = `next dev --turbopack`; Next 15.1 refuses `experimental.typedRoutes` under Turbopack and exits | No local dev server → E2E "blocked by environment" on every report | `dev` is now `next dev` (webpack). Verified ready and `login=200` |
+| E2E CI job called `pnpm --filter @okra-med/web db:migrate` / `db:seed` — neither script exists | The e2e job failed at step 1 every run; E2E never actually ran in CI | use root `pnpm db:migrate` / `pnpm db:seed` |
+| E2E job seeded as `okra_app` **before** creating that role, as owner-bypass is required for RLS-forced tables | Seed could not run | migrate → create role/grants → seed as owner |
+| E2E server had no `PLATFORM_DATABASE_URL` | Tenant auth resolves the user before tenant context; as `okra_app` it sees zero rows, so **every tenant login 401s** | server gets the owner URL for `PLATFORM_DATABASE_URL` |
+| E2E seed omitted `SEED_TENANT_STAFF_*` | “non-admin cannot access settings” had no receptionist to log in as | staff account seeded in CI |
+| Archive alert assertion used the 5s default | Red on a cold `next dev` compile (route compiled in 4.6s), though the alert rendered correctly | assertion now waits 15s |
+| Fresh unit suite was not wired into CI | Unit tests could regress without any workflow failing | added `test:tenant-settings` script + verify step |
+
+### Local environment notes (not committed)
+
+- `apps/web/.env.local` (gitignored) points tenant traffic at `okra_app` and auth/platform
+  at `okra_platform` (BYPASSRLS). Redis is not running on this machine, so
+  `/api/health` reports `degraded` / `redis:"down"`; settings, auth and E2E are unaffected.
+- Local seeded accounts still used `LocalTestPass123!` from an earlier run; E2E was run
+  with `E2E_PASSWORD` set accordingly. CI seeds fresh with `CiOnlyPassword123!`.
+
+### Deploy verification — NOT PASSED
+
+| Check | Result |
+| --- | --- |
+| `package.json` version (root + web) | `0.2.1` ✅ |
+| Local `/api/health` version | `0.2.1` ✅ (db ok, redis down) |
+| Production `https://okra.mekatanker.shop/api/health` | **`0.2.0`** ❌ — Prompt 2.1 is not deployed |
+| Pushed to `origin/main` | ❌ — Prompt 2.1 is uncommitted/unpushed |
+| CI build / deploy workflow | ❌ not run for this work |
+
+Prompt 2.1 is locally complete and verified; acceptance remains gated on committing,
+pushing, deploying, and re-checking the production health version (`0.2.1`).
 
