@@ -81,25 +81,38 @@ test.describe("Auth", () => {
 test.describe("Dashboard", () => {
   test("dashboard loads with 4 KPI cards", async ({ page }) => {
     await loginPlatform(page);
-    await expect(page.getByText("Total Tenants")).toBeVisible();
-    await expect(page.getByText("Active Subscriptions")).toBeVisible();
-    await expect(page.getByText("MRR")).toBeVisible();
-    await expect(page.getByText("Trials Ending")).toBeVisible();
+    // Exact matches: partial text also hits section headings such as
+    // "Trials Ending Soon" once a trial is about to end, which made this a
+    // strict-mode violation instead of a KPI assertion.
+    await expect(page.getByText("Total Tenants", { exact: true })).toBeVisible();
+    await expect(page.getByText("Active Subscriptions", { exact: true })).toBeVisible();
+    await expect(page.getByText("MRR", { exact: true })).toBeVisible();
+    await expect(page.getByText("Trials Ending", { exact: true })).toBeVisible();
   });
 
-  test("KPIs match API response", async ({ page, request }) => {
+  test("KPIs match API response", async ({ page }) => {
     await loginPlatform(page);
-    const res = await request.get("/api/platform/dashboard");
-    const data = await res.json();
-    await expect(page.getByText(data.tenants.total.toString())).toBeVisible();
+    // page.request shares the browser context, so the session cookie is sent;
+    // the bare `request` fixture is anonymous and the route answers 401.
+    const res = await page.request.get("/api/platform/dashboard");
+    expect(res.ok(), await res.text()).toBe(true);
+    const { data } = await res.json();
+    const total = new Intl.NumberFormat("en-US").format(data.tenants.total);
+    await expect(page.getByText(total, { exact: true })).toBeVisible();
   });
 
   test("mobile drawer opens/closes", async ({ page }) => {
     await loginPlatform(page);
     await page.setViewportSize({ width: 375, height: 812 });
+    // Assert the drawer itself: "OkraMed" also exists in the header, so a text
+    // match cannot tell an open drawer from a closed one.
+    const drawer = page.getByRole("dialog", { name: "Navigation menu" });
     await page.getByRole("button", { name: "Open navigation" }).click();
-    await expect(page.getByText("OkraMed")).toBeVisible();
+    // The drawer stays mounted and slides in, so "in the viewport" is what
+    // actually distinguishes open from closed.
+    await expect(drawer).toBeInViewport();
     await page.getByRole("button", { name: "Close navigation" }).click();
+    await expect(drawer).not.toBeInViewport();
   });
 });
 
